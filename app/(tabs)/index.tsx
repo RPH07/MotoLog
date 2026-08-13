@@ -151,6 +151,10 @@ export default function HomeScreen() {
     : null;
   const nextItemStatus = nextItem ? getMaintenanceStatus(nextItem) : "missing";
   const latestLog = logs.length > 0 ? logs[logs.length - 1] : null;
+  const highestLoggedKm = logs.reduce(
+    (highestKm, log) => Math.max(highestKm, log.serviceKm),
+    0,
+  );
 
   const inset = useSafeAreaInsets();
 
@@ -177,10 +181,12 @@ export default function HomeScreen() {
       return;
     }
 
-    if (parsedOdometer <= odometerCurrent) {
+    if (parsedOdometer < highestLoggedKm) {
       Alert.alert(
-        "Odometer belum naik",
-        `Masukkan odometer yang lebih besar dari ${formatKm(odometerCurrent)}.`,
+        "Odometer belum valid",
+        `Odometer tidak boleh lebih kecil dari riwayat servis tertinggi ${formatKm(
+          highestLoggedKm,
+        )}.`,
       );
       return;
     }
@@ -289,10 +295,10 @@ export default function HomeScreen() {
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Update odometer</Text>
+            <Text style={styles.modalTitle}>Atur odometer</Text>
             <Text style={styles.modalText}>
-              Masukkan KM terbaru kendaraan. Nilai baru harus lebih besar dari
-              odometer saat ini.
+              Masukkan angka odometer aktual. Nilainya boleh dikoreksi selama tidak lebih
+              kecil dari riwayat servis yang sudah tersimpan.
             </Text>
             <TextInput
               keyboardType="number-pad"
@@ -307,7 +313,7 @@ export default function HomeScreen() {
                 <Text style={styles.secondaryButtonText}>Batal</Text>
               </Pressable>
               <Pressable onPress={handleUpdateOdometer} style={styles.primaryButton}>
-                <Text style={styles.primaryButtonText}>Simpan</Text>
+                <Text style={styles.primaryButtonText}>Terapkan</Text>
               </Pressable>
             </View>
           </View>
