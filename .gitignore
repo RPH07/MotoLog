@@ -38,6 +38,9 @@ yarn-error.*
 
 app-example
 
+docs/
+AGENTS.md
+
 # generated native folders
 /ios
 /android
