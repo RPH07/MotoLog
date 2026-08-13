@@ -40,6 +40,7 @@ app-example
 
 docs/
 AGENTS.md
+nativewind-env.d.ts
 
 # generated native folders
 /ios
