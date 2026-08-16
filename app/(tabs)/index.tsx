@@ -1,4 +1,15 @@
 import { colors } from "@/app/theme/colors";
+import {
+  addMonths,
+  formatDisplayDate,
+  formatKm,
+  getMaintenanceStatus,
+  getRemainingDays,
+  getRemainingKm,
+  hasMaintenanceBaseline,
+  MaintenanceStatus,
+  parseKmInput,
+} from "@/app/utils/maintenance";
 import { AppDispatch, RootState } from "@/store";
 import { updateOdometer } from "@/store/maintenanceSlice";
 import { Feather } from "@expo/vector-icons";
@@ -8,7 +19,6 @@ import {
   Modal,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -16,41 +26,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useDispatch, useSelector } from "react-redux";
 
-const formatKm = (value: number) => `${value.toLocaleString("id-ID")} km`;
-const parseKmInput = (value: string) => Number(value.trim().replace(/[.,\s]/g, ""));
-const getRemainingKm = (current: number, lastServiceKm: number, intervalKm: number) =>
-  lastServiceKm + intervalKm - current;
-
-const formatDisplayDate = (date: string) =>
-  new Date(date).toLocaleDateString("id-ID", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-
-const addMonths = (date: string, months: number) => {
-  const nextDate = new Date(date);
-  nextDate.setMonth(nextDate.getMonth() + months);
-  return nextDate;
-};
-
-const getRemainingDays = (targetDate: Date, currentDate: Date) =>
-  Math.ceil((targetDate.getTime() - currentDate.getTime()) / 86_400_000);
-
-type MaintenanceItemWithBaseline = {
-  lastServiceKm: number;
-  lastServiceDate: string;
-};
-
-type MaintenanceStatus = "safe" | "warning" | "due" | "missing";
-
-const hasMaintenanceBaseline = <T extends {
-  lastServiceKm: number | null;
-  lastServiceDate: string | null;
-}>(
-  item: T,
-): item is T & MaintenanceItemWithBaseline =>
-  item.lastServiceKm !== null && item.lastServiceDate !== null;
+import { styles } from "./index.styles";
 
 export default function HomeScreen() {
   const dispatch = useDispatch<AppDispatch>();
@@ -65,38 +41,18 @@ export default function HomeScreen() {
 
   const itemsWithBaseline = enabledItems.filter(hasMaintenanceBaseline);
 
-  const getMaintenanceStatus = (
-    item: (typeof enabledItems)[number],
-  ): MaintenanceStatus => {
-    if (!hasMaintenanceBaseline(item)) {
-      return "missing";
-    }
-
-    const remainingKm = getRemainingKm(
+  const getItemStatus = (item: (typeof enabledItems)[number]) =>
+    getMaintenanceStatus({
       odometerCurrent,
-      item.lastServiceKm,
-      item.intervalKm,
-    );
-    const remainingDays = getRemainingDays(
-      addMonths(item.lastServiceDate, item.intervalMonths),
-      new Date(),
-    );
-    const warningKm = Math.max(300, item.intervalKm * 0.15);
-
-    if (remainingKm <= 0 || remainingDays <= 0) {
-      return "due";
-    }
-
-    if (remainingKm <= warningKm || remainingDays <= 14) {
-      return "warning";
-    }
-
-    return "safe";
-  };
+      lastServiceKm: item.lastServiceKm,
+      lastServiceDate: item.lastServiceDate,
+      intervalKm: item.intervalKm,
+      intervalMonths: item.intervalMonths,
+    });
 
   const statusCounts = enabledItems.reduce(
     (counts, item) => {
-      counts[getMaintenanceStatus(item)] += 1;
+      counts[getItemStatus(item)] += 1;
       return counts;
     },
     {
@@ -114,8 +70,8 @@ export default function HomeScreen() {
       safe: 2,
       missing: 3,
     };
-    const statusA = getMaintenanceStatus(a);
-    const statusB = getMaintenanceStatus(b);
+    const statusA = getItemStatus(a);
+    const statusB = getItemStatus(b);
 
     if (statusPriority[statusA] !== statusPriority[statusB]) {
       return statusPriority[statusA] - statusPriority[statusB];
@@ -149,7 +105,7 @@ export default function HomeScreen() {
         new Date(),
       )
     : null;
-  const nextItemStatus = nextItem ? getMaintenanceStatus(nextItem) : "missing";
+  const nextItemStatus = nextItem ? getItemStatus(nextItem) : "missing";
   const latestLog = logs.length > 0 ? logs[logs.length - 1] : null;
   const highestLoggedKm = logs.reduce(
     (highestKm, log) => Math.max(highestKm, log.serviceKm),
@@ -322,215 +278,3 @@ export default function HomeScreen() {
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: {
-    backgroundColor: colors.background,
-    flex: 1,
-  },
-  content: {
-    padding: 24,
-  },
-  header: {
-    marginBottom: 24,
-  },
-  brand: {
-    color: colors.accentPrimary,
-    fontSize: 12,
-    fontWeight: "700",
-    letterSpacing: 1.6,
-    marginBottom: 10,
-  },
-  title: {
-    color: colors.textPrimary,
-    fontSize: 34,
-    fontWeight: "800",
-  },
-  subtitle: {
-    color: colors.textSecondary,
-    fontSize: 15,
-    lineHeight: 22,
-    marginTop: 8,
-  },
-  odometerCard: {
-    backgroundColor: colors.surface,
-    borderColor: colors.borderSubtle,
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 20,
-  },
-  odometerHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  editButton: {
-    alignItems: "center",
-    borderColor: colors.borderSubtle,
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-  },
-  editButtonText: {
-    color: colors.accentPrimary,
-    fontSize: 12,
-    fontWeight: "800",
-  },
-  label: {
-    color: colors.textSecondary,
-    fontSize: 12,
-    fontWeight: "700",
-    letterSpacing: 1,
-  },
-  odometer: {
-    color: colors.textPrimary,
-    fontSize: 42,
-    fontWeight: "800",
-    marginTop: 8,
-  },
-  helper: {
-    color: colors.textSecondary,
-    fontSize: 14,
-    lineHeight: 20,
-    marginTop: 8,
-  },
-  summaryGrid: {
-    flexDirection: "row",
-    gap: 12,
-    marginTop: 16,
-  },
-  summaryCard: {
-    backgroundColor: colors.surfaceSecondary,
-    borderColor: colors.borderSubtle,
-    borderRadius: 16,
-    borderWidth: 1,
-    flex: 1,
-    padding: 16,
-  },
-  summaryLabel: {
-    color: colors.textSecondary,
-    fontSize: 12,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    marginTop: 14,
-    textTransform: "uppercase",
-  },
-  summaryValue: {
-    color: colors.textPrimary,
-    fontSize: 18,
-    fontWeight: "800",
-    marginTop: 6,
-  },
-  summaryHint: {
-    color: colors.textSecondary,
-    fontSize: 12,
-    lineHeight: 17,
-    marginTop: 6,
-  },
-  statusGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 6,
-    marginTop: 10,
-  },
-  statusText: {
-    color: colors.textSecondary,
-    fontSize: 11,
-    fontWeight: "700",
-  },
-  nextCard: {
-    backgroundColor: colors.surface,
-    borderColor: colors.borderSubtle,
-    borderRadius: 16,
-    borderWidth: 1,
-    marginTop: 16,
-    padding: 16,
-  },
-  sectionTitle: {
-    color: colors.textPrimary,
-    fontSize: 16,
-    fontWeight: "700",
-  },
-  emptyText: {
-    color: colors.textSecondary,
-    fontSize: 14,
-    lineHeight: 20,
-    marginTop: 6,
-  },
-  nextTitle: {
-    color: colors.textPrimary,
-    fontSize: 20,
-    fontWeight: "800",
-    marginTop: 10,
-  },
-  modalBackdrop: {
-    alignItems: "center",
-    backgroundColor: "rgba(43, 42, 40, 0.38)",
-    flex: 1,
-    justifyContent: "center",
-    padding: 24,
-  },
-  modalCard: {
-    backgroundColor: colors.surface,
-    borderColor: colors.borderSubtle,
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 20,
-    width: "100%",
-  },
-  modalTitle: {
-    color: colors.textPrimary,
-    fontSize: 20,
-    fontWeight: "800",
-  },
-  modalText: {
-    color: colors.textSecondary,
-    fontSize: 14,
-    lineHeight: 20,
-    marginTop: 8,
-  },
-  input: {
-    borderColor: colors.borderSubtle,
-    borderRadius: 12,
-    borderWidth: 1,
-    color: colors.textPrimary,
-    fontSize: 16,
-    fontWeight: "700",
-    marginTop: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  modalActions: {
-    flexDirection: "row",
-    gap: 10,
-    justifyContent: "flex-end",
-    marginTop: 18,
-  },
-  primaryButton: {
-    backgroundColor: colors.accentPrimary,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  primaryButtonText: {
-    color: colors.surface,
-    fontSize: 14,
-    fontWeight: "800",
-  },
-  secondaryButton: {
-    borderColor: colors.borderSubtle,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  secondaryButtonText: {
-    color: colors.textSecondary,
-    fontSize: 14,
-    fontWeight: "800",
-  },
-});
