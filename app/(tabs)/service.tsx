@@ -1,64 +1,44 @@
 import { colors } from "@/app/theme/colors";
+import {
+  addMonths,
+  formatDisplayDate,
+  formatKm,
+  getMaintenanceStatus,
+  getRemainingDays,
+  getRemainingKm,
+  getStatusLabel,
+  isValidDateInput,
+  MaintenanceStatus,
+  parseKmInput as parseNumberInput,
+  today,
+} from "@/app/utils/maintenance";
+import {
+  MaintenanceActionMode,
+  MaintenanceActionSheet,
+} from "@/app/components/MaintenanceActionSheet";
+import { MaintenanceHistoryList } from "@/app/components/MaintenanceHistoryList";
+import { MaintenanceLogEditSheet } from "@/app/components/MaintenanceLogEditSheet";
 import { AppDispatch, RootState } from "@/store";
 import {
   deleteMaintenanceLog,
   markMaintenanceDone,
   setMaintenanceBaseLine,
-  updateMaintenanceLog,
   updateMaintenanceInterval,
+  updateMaintenanceLog,
 } from "@/store/maintenanceSlice";
 import { Feather } from "@expo/vector-icons";
 import { useMemo, useState } from "react";
 import {
   Alert,
-  Modal,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useDispatch, useSelector } from "react-redux";
 
-type ServiceActionMode = "record" | "interval";
-
-const formatKm = (value: number) => `${value.toLocaleString("id-ID")} km`;
-const today = () => new Date().toISOString().split("T")[0];
-const parseNumberInput = (value: string) =>
-  Number(value.trim().replace(/[.,\s]/g, ""));
-
-const formatDisplayDate = (date: string) =>
-  new Date(date).toLocaleDateString("id-ID", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-
-const addMonths = (date: string, months: number) => {
-  const nextDate = new Date(date);
-  nextDate.setMonth(nextDate.getMonth() + months);
-  return nextDate;
-};
-
-const getRemainingKm = (
-  current: number,
-  lastServiceKm: number,
-  intervalKm: number,
-) => lastServiceKm + intervalKm - current;
-
-const getRemainingDays = (targetDate: Date, currentDate: Date) =>
-  Math.ceil((targetDate.getTime() - currentDate.getTime()) / 86_400_000);
-
-type MaintenanceStatus = "safe" | "warning" | "due" | "missing";
-
-const getStatusLabel = (status: MaintenanceStatus) => {
-  if (status === "due") return "Jatuh Tempo";
-  if (status === "warning") return "Mendekati";
-  if (status === "safe") return "Aman";
-  return "Belum Ada";
-};
+import { styles } from "./service.styles";
 
 const getStatusMessage = (status: MaintenanceStatus, itemName: string) => {
   if (status === "due") {
@@ -74,44 +54,6 @@ const getStatusMessage = (status: MaintenanceStatus, itemName: string) => {
   }
 
   return "Catatan awal belum diisi.";
-};
-
-const getMaintenanceStatus = (
-  odometerCurrent: number,
-  lastServiceKm: number | null,
-  lastServiceDate: string | null,
-  intervalKm: number,
-  intervalMonths: number,
-): MaintenanceStatus => {
-  if (lastServiceKm === null || lastServiceDate === null) {
-    return "missing";
-  }
-
-  const remainingKm = getRemainingKm(
-    odometerCurrent,
-    lastServiceKm,
-    intervalKm,
-  );
-  const remainingDays = getRemainingDays(
-    addMonths(lastServiceDate, intervalMonths),
-    new Date(),
-  );
-  const warningKm = Math.max(300, intervalKm * 0.15);
-
-  if (remainingKm <= 0 || remainingDays <= 0) {
-    return "due";
-  }
-
-  if (remainingKm <= warningKm || remainingDays <= 14) {
-    return "warning";
-  }
-
-  return "safe";
-};
-
-const isValidDateInput = (value: string) => {
-  const date = new Date(value);
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(date.getTime());
 };
 
 export default function ServiceScreen() {
@@ -132,7 +74,8 @@ export default function ServiceScreen() {
     [logs, serviceItems],
   );
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
-  const [actionMode, setActionMode] = useState<ServiceActionMode>("record");
+  const [actionMode, setActionMode] =
+    useState<MaintenanceActionMode>("record");
   const [serviceKmInput, setServiceKmInput] = useState("");
   const [serviceDateInput, setServiceDateInput] = useState(today());
   const [notesInput, setNotesInput] = useState("");
@@ -384,13 +327,13 @@ export default function ServiceScreen() {
             const lastServiceDate = item.lastServiceDate;
             const hasBaseline =
               lastServiceKm !== null && lastServiceDate !== null;
-            const status = getMaintenanceStatus(
+            const status = getMaintenanceStatus({
               odometerCurrent,
               lastServiceKm,
               lastServiceDate,
-              item.intervalKm,
-              item.intervalMonths,
-            );
+              intervalKm: item.intervalKm,
+              intervalMonths: item.intervalMonths,
+            });
             const remainingKm =
               lastServiceKm !== null
                 ? getRemainingKm(odometerCurrent, lastServiceKm, item.intervalKm)
@@ -486,554 +429,54 @@ export default function ServiceScreen() {
           })}
         </View>
 
-        <View style={styles.historyBox}>
-          <Text style={styles.sectionTitle}>Riwayat servis</Text>
-          {serviceLogs.length > 0 ? (
-            <View style={styles.historyList}>
-              {serviceLogs.map((log) => (
-                <View key={log.id} style={styles.historyItem}>
-                  <View style={styles.historyIcon}>
-                    <Feather
-                      color={colors.accentPrimary}
-                      name="file-text"
-                      size={16}
-                    />
-                  </View>
-                  <View style={styles.historyBody}>
-                    <Text style={styles.historyTitle}>{log.itemName}</Text>
-                    <Text style={styles.historyText}>
-                      {formatKm(log.serviceKm)} - {formatDisplayDate(log.serviceDate)}
-                    </Text>
-                    {log.notes ? (
-                      <Text style={styles.historyNote}>{log.notes}</Text>
-                    ) : null}
-                  </View>
-                  <View style={styles.historyActions}>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => openEditLogModal(log.id)}
-                      style={styles.historyActionButton}
-                    >
-                      <Feather
-                        color={colors.accentPrimary}
-                        name="edit-2"
-                        size={15}
-                      />
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => handleDeleteLog(log.id)}
-                      style={styles.historyActionButton}
-                    >
-                      <Feather color={colors.warning} name="trash-2" size={15} />
-                    </Pressable>
-                  </View>
-                </View>
-              ))}
-            </View>
-          ) : (
-            <Text style={styles.emptyText}>
-              Belum ada riwayat servis. Catatan pertama akan muncul setelah kamu
-              simpan servis atau catatan awal.
-            </Text>
-          )}
-        </View>
+        <MaintenanceHistoryList
+          emptyText="Belum ada riwayat servis. Catatan pertama akan muncul setelah kamu simpan servis atau catatan awal."
+          logs={serviceLogs}
+          onDeleteLog={handleDeleteLog}
+          onEditLog={openEditLogModal}
+          title="Riwayat servis"
+        />
       </ScrollView>
 
-      <Modal
-        animationType="slide"
-        onRequestClose={closeActionModal}
-        transparent
+      <MaintenanceActionSheet
+        actionMode={actionMode}
+        dateInput={serviceDateInput}
+        description="Pilih catat servis baru atau ubah interval pengingat item ini."
+        intervalKmInput={intervalKmInput}
+        intervalKmPlaceholder="Contoh: 8000"
+        intervalMonthsInput={intervalMonthsInput}
+        intervalMonthsPlaceholder="Contoh: 6"
+        itemName={selectedItem?.name}
+        kmInput={serviceKmInput}
+        notesInput={notesInput}
+        notesPlaceholder="Contoh: servis CVT ringan"
+        onCancel={closeActionModal}
+        onChangeActionMode={setActionMode}
+        onChangeDate={setServiceDateInput}
+        onChangeIntervalKm={setIntervalKmInput}
+        onChangeIntervalMonths={setIntervalMonthsInput}
+        onChangeKm={setServiceKmInput}
+        onChangeNotes={setNotesInput}
+        onSave={actionMode === "record" ? handleSaveRecord : handleSaveInterval}
+        recordHint="Kalau KM catatan lebih tinggi dari odometer app, atur odometer dulu dari Beranda."
+        recordLabel="Catat servis"
         visible={selectedItemId !== null}
-      >
-        <View style={styles.sheetBackdrop}>
-          <Pressable style={styles.backdropPressArea} onPress={closeActionModal} />
-          <View style={styles.sheet}>
-            <View style={styles.sheetHandle} />
-            <Text style={styles.sheetTitle}>{selectedItem?.name}</Text>
-            <Text style={styles.sheetText}>
-              Pilih catat servis baru atau ubah interval pengingat item ini.
-            </Text>
+      />
 
-            <View style={styles.segmentedControl}>
-              <Pressable
-                onPress={() => setActionMode("record")}
-                style={[
-                  styles.segmentButton,
-                  actionMode === "record" ? styles.segmentButtonActive : null,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.segmentText,
-                    actionMode === "record" ? styles.segmentTextActive : null,
-                  ]}
-                >
-                  Catat servis
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setActionMode("interval")}
-                style={[
-                  styles.segmentButton,
-                  actionMode === "interval" ? styles.segmentButtonActive : null,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.segmentText,
-                    actionMode === "interval" ? styles.segmentTextActive : null,
-                  ]}
-                >
-                  Interval
-                </Text>
-              </Pressable>
-            </View>
-
-            {actionMode === "record" ? (
-              <View style={styles.form}>
-                <View>
-                  <Text style={styles.inputLabel}>KM catatan</Text>
-                  <TextInput
-                    keyboardType="number-pad"
-                    onChangeText={setServiceKmInput}
-                    placeholder="Contoh: 10500"
-                    placeholderTextColor={colors.textSecondary}
-                    style={styles.input}
-                    value={serviceKmInput}
-                  />
-                </View>
-                <View>
-                  <Text style={styles.inputLabel}>Tanggal</Text>
-                  <TextInput
-                    onChangeText={setServiceDateInput}
-                    placeholder="YYYY-MM-DD"
-                    placeholderTextColor={colors.textSecondary}
-                    style={styles.input}
-                    value={serviceDateInput}
-                  />
-                </View>
-                <View>
-                  <Text style={styles.inputLabel}>Catatan opsional</Text>
-                  <TextInput
-                    multiline
-                    onChangeText={setNotesInput}
-                    placeholder="Contoh: servis CVT ringan"
-                    placeholderTextColor={colors.textSecondary}
-                    style={[styles.input, styles.notesInput]}
-                    value={notesInput}
-                  />
-                </View>
-                <Text style={styles.formHint}>
-                  Kalau KM catatan lebih tinggi dari odometer app, atur odometer
-                  dulu dari Beranda.
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.form}>
-                <View>
-                  <Text style={styles.inputLabel}>Interval KM</Text>
-                  <TextInput
-                    keyboardType="number-pad"
-                    onChangeText={setIntervalKmInput}
-                    placeholder="Contoh: 8000"
-                    placeholderTextColor={colors.textSecondary}
-                    style={styles.input}
-                    value={intervalKmInput}
-                  />
-                </View>
-                <View>
-                  <Text style={styles.inputLabel}>Interval bulan</Text>
-                  <TextInput
-                    keyboardType="number-pad"
-                    onChangeText={setIntervalMonthsInput}
-                    placeholder="Contoh: 6"
-                    placeholderTextColor={colors.textSecondary}
-                    style={styles.input}
-                    value={intervalMonthsInput}
-                  />
-                </View>
-              </View>
-            )}
-
-            <View style={styles.sheetActions}>
-              <Pressable onPress={closeActionModal} style={styles.secondaryButton}>
-                <Text style={styles.secondaryButtonText}>Batal</Text>
-              </Pressable>
-              <Pressable
-                onPress={
-                  actionMode === "record" ? handleSaveRecord : handleSaveInterval
-                }
-                style={styles.primaryButton}
-              >
-                <Text style={styles.primaryButtonText}>Simpan</Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      <Modal
-        animationType="slide"
-        onRequestClose={closeEditLogModal}
-        transparent
+      <MaintenanceLogEditSheet
+        dateInput={editLogDateInput}
+        itemName={selectedLog?.itemName}
+        kmInput={editLogKmInput}
+        notesInput={editLogNotesInput}
+        notesPlaceholder="Contoh: servis CVT ringan"
+        onCancel={closeEditLogModal}
+        onChangeDate={setEditLogDateInput}
+        onChangeKm={setEditLogKmInput}
+        onChangeNotes={setEditLogNotesInput}
+        onSave={handleSaveEditedLog}
+        title="Edit riwayat servis"
         visible={selectedLogId !== null}
-      >
-        <View style={styles.sheetBackdrop}>
-          <Pressable style={styles.backdropPressArea} onPress={closeEditLogModal} />
-          <View style={styles.sheet}>
-            <View style={styles.sheetHandle} />
-            <Text style={styles.sheetTitle}>Edit riwayat servis</Text>
-            <Text style={styles.sheetText}>
-              Ubah KM, tanggal, atau catatan untuk {selectedLog?.itemName}.
-            </Text>
-
-            <View style={styles.form}>
-              <View>
-                <Text style={styles.inputLabel}>KM catatan</Text>
-                <TextInput
-                  keyboardType="number-pad"
-                  onChangeText={setEditLogKmInput}
-                  placeholder="Contoh: 10500"
-                  placeholderTextColor={colors.textSecondary}
-                  style={styles.input}
-                  value={editLogKmInput}
-                />
-              </View>
-              <View>
-                <Text style={styles.inputLabel}>Tanggal</Text>
-                <TextInput
-                  onChangeText={setEditLogDateInput}
-                  placeholder="YYYY-MM-DD"
-                  placeholderTextColor={colors.textSecondary}
-                  style={styles.input}
-                  value={editLogDateInput}
-                />
-              </View>
-              <View>
-                <Text style={styles.inputLabel}>Catatan opsional</Text>
-                <TextInput
-                  multiline
-                  onChangeText={setEditLogNotesInput}
-                  placeholder="Contoh: servis CVT ringan"
-                  placeholderTextColor={colors.textSecondary}
-                  style={[styles.input, styles.notesInput]}
-                  value={editLogNotesInput}
-                />
-              </View>
-            </View>
-
-            <View style={styles.sheetActions}>
-              <Pressable onPress={closeEditLogModal} style={styles.secondaryButton}>
-                <Text style={styles.secondaryButtonText}>Batal</Text>
-              </Pressable>
-              <Pressable onPress={handleSaveEditedLog} style={styles.primaryButton}>
-                <Text style={styles.primaryButtonText}>Simpan</Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      />
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: {
-    backgroundColor: colors.background,
-    flex: 1,
-  },
-  content: {
-    padding: 24,
-  },
-  header: {
-    marginBottom: 24,
-  },
-  eyebrow: {
-    color: colors.textSecondary,
-    fontSize: 12,
-    fontWeight: "700",
-    letterSpacing: 1.2,
-    marginBottom: 8,
-  },
-  title: {
-    color: colors.textPrimary,
-    fontSize: 32,
-    fontWeight: "800",
-  },
-  subtitle: {
-    color: colors.textSecondary,
-    fontSize: 15,
-    lineHeight: 22,
-    marginTop: 8,
-  },
-  list: {
-    gap: 12,
-  },
-  card: {
-    backgroundColor: colors.surface,
-    borderColor: colors.borderSubtle,
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 16,
-  },
-  cardHeader: {
-    alignItems: "flex-start",
-    flexDirection: "row",
-    gap: 12,
-  },
-  iconWrap: {
-    alignItems: "center",
-    backgroundColor: colors.surfaceSecondary,
-    borderRadius: 12,
-    height: 44,
-    justifyContent: "center",
-    width: 44,
-  },
-  cardBody: {
-    flex: 1,
-  },
-  titleRow: {
-    alignItems: "flex-start",
-    flexDirection: "row",
-    gap: 10,
-    justifyContent: "space-between",
-  },
-  cardTitle: {
-    color: colors.textPrimary,
-    flex: 1,
-    fontSize: 16,
-    fontWeight: "800",
-  },
-  cardText: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    marginTop: 4,
-  },
-  status: {
-    color: colors.accentPrimary,
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 0.5,
-    marginTop: 2,
-    textTransform: "uppercase",
-  },
-  statusWarning: {
-    color: colors.warning,
-  },
-  progressTrack: {
-    backgroundColor: colors.surfaceSecondary,
-    borderRadius: 999,
-    height: 8,
-    marginTop: 16,
-    overflow: "hidden",
-  },
-  progressFill: {
-    borderRadius: 999,
-    height: "100%",
-  },
-  helper: {
-    color: colors.textSecondary,
-    fontSize: 14,
-    lineHeight: 20,
-    marginTop: 14,
-  },
-  helperWarning: {
-    color: colors.warning,
-    fontWeight: "700",
-  },
-  historyBox: {
-    backgroundColor: colors.surfaceSecondary,
-    borderColor: colors.borderSubtle,
-    borderRadius: 16,
-    borderWidth: 1,
-    marginTop: 20,
-    padding: 16,
-  },
-  sectionTitle: {
-    color: colors.textPrimary,
-    fontSize: 16,
-    fontWeight: "800",
-  },
-  emptyText: {
-    color: colors.textSecondary,
-    fontSize: 14,
-    lineHeight: 20,
-    marginTop: 6,
-  },
-  historyList: {
-    gap: 10,
-    marginTop: 12,
-  },
-  historyItem: {
-    alignItems: "flex-start",
-    backgroundColor: colors.surface,
-    borderColor: colors.borderSubtle,
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 10,
-    padding: 12,
-  },
-  historyIcon: {
-    alignItems: "center",
-    backgroundColor: colors.surfaceSecondary,
-    borderRadius: 10,
-    height: 34,
-    justifyContent: "center",
-    width: 34,
-  },
-  historyBody: {
-    flex: 1,
-  },
-  historyTitle: {
-    color: colors.textPrimary,
-    fontSize: 14,
-    fontWeight: "800",
-  },
-  historyText: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    marginTop: 3,
-  },
-  historyNote: {
-    color: colors.textPrimary,
-    fontSize: 13,
-    lineHeight: 18,
-    marginTop: 5,
-  },
-  historyActions: {
-    flexDirection: "row",
-    gap: 6,
-  },
-  historyActionButton: {
-    alignItems: "center",
-    borderColor: colors.borderSubtle,
-    borderRadius: 10,
-    borderWidth: 1,
-    height: 34,
-    justifyContent: "center",
-    width: 34,
-  },
-  sheetBackdrop: {
-    backgroundColor: "rgba(43, 42, 40, 0.38)",
-    flex: 1,
-    justifyContent: "flex-end",
-  },
-  backdropPressArea: {
-    flex: 1,
-  },
-  sheet: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    padding: 20,
-    paddingBottom: 28,
-  },
-  sheetHandle: {
-    alignSelf: "center",
-    backgroundColor: colors.borderSubtle,
-    borderRadius: 999,
-    height: 4,
-    marginBottom: 16,
-    width: 42,
-  },
-  sheetTitle: {
-    color: colors.textPrimary,
-    fontSize: 22,
-    fontWeight: "800",
-  },
-  sheetText: {
-    color: colors.textSecondary,
-    fontSize: 14,
-    lineHeight: 20,
-    marginTop: 6,
-  },
-  segmentedControl: {
-    backgroundColor: colors.surfaceSecondary,
-    borderColor: colors.borderSubtle,
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 6,
-    marginTop: 16,
-    padding: 4,
-  },
-  segmentButton: {
-    alignItems: "center",
-    borderRadius: 9,
-    flex: 1,
-    paddingVertical: 10,
-  },
-  segmentButtonActive: {
-    backgroundColor: colors.surface,
-  },
-  segmentText: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    fontWeight: "800",
-  },
-  segmentTextActive: {
-    color: colors.textPrimary,
-  },
-  form: {
-    gap: 12,
-    marginTop: 16,
-  },
-  inputLabel: {
-    color: colors.textSecondary,
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 0.8,
-    marginBottom: 7,
-    textTransform: "uppercase",
-  },
-  input: {
-    borderColor: colors.borderSubtle,
-    borderRadius: 12,
-    borderWidth: 1,
-    color: colors.textPrimary,
-    fontSize: 15,
-    fontWeight: "700",
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  notesInput: {
-    minHeight: 82,
-    textAlignVertical: "top",
-  },
-  formHint: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  sheetActions: {
-    flexDirection: "row",
-    gap: 10,
-    justifyContent: "flex-end",
-    marginTop: 18,
-  },
-  primaryButton: {
-    backgroundColor: colors.accentPrimary,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  primaryButtonText: {
-    color: colors.surface,
-    fontSize: 14,
-    fontWeight: "800",
-  },
-  secondaryButton: {
-    borderColor: colors.borderSubtle,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  secondaryButtonText: {
-    color: colors.textSecondary,
-    fontSize: 14,
-    fontWeight: "800",
-  },
-});
